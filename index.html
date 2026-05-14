@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body { background: #000; color: #fff; font-family: sans-serif; text-align: center; padding: 10px; }
+        .box { border: 2px solid #ff4444; border-radius: 20px; padding: 15px; background: #0a0000; max-width: 350px; margin: auto; }
+        #prediction { font-size: 80px; font-weight: 900; margin: 10px 0; }
+        .tag { font-size: 11px; background: #330000; color: #ff4444; padding: 5px 15px; border-radius: 20px; display: inline-block; }
+        .stats { display: flex; justify-content: space-around; font-size: 11px; margin-top: 15px; background: #111; padding: 10px; border-radius: 10px; }
+        .win { color: #00ff88; } .loss { color: #ff4444; }
+        .history { text-align: left; font-size: 11px; height: 180px; overflow-y: auto; margin-top: 15px; border: 1px solid #222; padding: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="box">
+    <div style="font-size: 10px; color: #ff4444; margin-bottom: 5px;">TITAN AI V3.5 (PATTERN SYNC)</div>
+    <div style="display: flex; justify-content: space-between; font-size: 14px;">
+        <span style="color:#00e5ff">WR: <span id="wr">0</span>%</span>
+        <span style="color:#ff3d00">⏱ <span id="secs">--</span>s</span>
+    </div>
+
+    <div class="tag" id="status">ANALYZING MARKET...</div>
+    <div id="prediction">WAIT</div>
+    
+    <div class="stats">
+        <div>W: <span id="win_count" class="win">0</span></div>
+        <div>L: <span id="loss_count" class="loss">0</span></div>
+        <div>DATA: <span id="node_count">0</span></div>
+    </div>
+
+    <div class="history" id="history_log"></div>
+</div>
+
+<script>
+    let lastIssue = ""; let predicted = ""; let wins = 0; let loss = 0; let streak = 0; let timer = 60;
+
+    setInterval(() => { if (timer > 0) timer--; document.getElementById('secs').innerText = timer; }, 1000);
+
+    async function updateAI() {
+        try {
+            const res = await fetch('http://127.0.0.1:8080/node_logs.txt?t=' + Date.now());
+            const text = await res.text();
+            const lines = text.trim().split('\n').filter(l => l.length > 0);
+            document.getElementById('node_count').innerText = lines.length;
+
+            if (lines.length > 0) {
+                const lastLine = lines[lines.length - 1].split(',');
+                const cIssue = lastLine[0]; const cRes = lastLine[1];
+
+                if (cIssue !== lastIssue) {
+                    timer = 58;
+                    if (predicted !== "" && predicted !== "SKIP") {
+                        if (predicted === cRes) { wins++; streak = 0; addLog(lastIssue, predicted, "WIN"); } 
+                        else { loss++; streak++; addLog(lastIssue, predicted, "LOSS"); }
+                        updateStats();
+                    }
+                    lastIssue = cIssue;
+                    
+                    // --- SMART PATTERN LOGIC ---
+                    const last5 = lines.slice(-5).map(l => l.split(',')[1]);
+                    const resDiv = document.getElementById('prediction');
+                    const statusTag = document.getElementById('status');
+
+                    // ၃ ပွဲဆက်ရှုံးရင် အဖြေကို ဂိမ်းထွက်တဲ့အတိုင်း လိုက်ထိုးခိုင်းမယ် (Follow Trend)
+                    if (streak >= 3) {
+                        predicted = cRes;
+                        statusTag.innerText = "🚨 TREND RECOVERY MODE";
+                    } else {
+                        // Standard: ရှေ့က ၃ ပွဲတူရင် ဆန့်ကျင်ဘက်ထိုး
+                        if (last5.slice(-3).every(x => x === last5[last5.length-1])) {
+                            predicted = (cRes === "BIG") ? "SMALL" : "BIG";
+                        } else {
+                            predicted = (cRes === "BIG") ? "SMALL" : "BIG";
+                        }
+                        statusTag.innerText = "🧠 STABLE SCANNING";
+                    }
+
+                    // ၅ ပွဲဆက်ရှုံးရင် SKIP လုပ်မယ်
+                    if (streak >= 5) {
+                        predicted = "SKIP";
+                        resDiv.innerText = "SKIP";
+                        resDiv.style.color = "#888";
+                        statusTag.innerText = "🛑 SYSTEM RESET IN PROGRESS";
+                    } else {
+                        resDiv.innerText = predicted;
+                        resDiv.style.color = (predicted === "BIG") ? "#ff4444" : "#00ff88";
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    function updateStats() {
+        const total = wins + loss;
+        document.getElementById('wr').innerText = (total > 0) ? ((wins / total) * 100).toFixed(1) : 0;
+        document.getElementById('win_count').innerText = wins;
+        document.getElementById('loss_count').innerText = loss;
+    }
+
+    function addLog(issue, pred, status) {
+        const log = document.getElementById('history_log');
+        const color = (status === "WIN") ? "win" : "loss";
+        const entry = document.createElement('div');
+        entry.innerHTML = `ID-${issue.slice(-3)}: ${pred} <span class="${color}">${status}</span>`;
+        log.insertBefore(entry, log.firstChild);
+        if (log.children.length > 12) log.lastChild.remove();
+    }
+
+    setInterval(updateAI, 1000); updateAI();
+</script>
+</body>
+</html>
